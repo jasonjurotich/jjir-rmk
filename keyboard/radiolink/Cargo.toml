@@ -1,0 +1,8 @@
+[package]
+name = "radiolink"
+version = "0.2.0"
+edition = "2024"
+description = "Reliable byte stream between keyboard halves and their USB dongle over a raw 2.4 GHz radio (no Bluetooth). Pure protocol: no hardware, no clock, no crypto."
+publish = false
+
+[dependencies]

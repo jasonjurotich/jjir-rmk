@@ -1,0 +1,22 @@
+[package]
+name = "boardsim"
+version = "0.2.0"
+edition = "2024"
+description = "Runs the finished firmware files on virtual boards, over virtual air"
+publish = false
+
+[dependencies]
+flashfiles = { path = "../flashfiles" }
+
+[dev-dependencies]
+midi = { path = "../midi" }
+
+[dependencies.zmu_cortex_m]
+git = "https://github.com/jjkt/zmu"
+rev = "87cc229d0cd5eee79f855c4b1fac0a05e5ee017c"
+default-features = false
+features = ["armv7em", "fpv4-sp-d16"]
+
+# The virtual processor is too slow without it.
+[profile.dev]
+opt-level = 3

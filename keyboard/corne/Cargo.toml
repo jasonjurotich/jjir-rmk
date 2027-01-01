@@ -1,0 +1,94 @@
+[package]
+name = "corne"
+version = "0.2.0"
+edition = "2024"
+description = "Firmware of the 5-column Corne: two halves and a USB dongle, all Rust, no Bluetooth"
+publish = false
+
+[[bin]]
+name = "left"
+test = false
+bench = false
+
+[[bin]]
+name = "right"
+test = false
+bench = false
+
+[[bin]]
+name = "dongle"
+test = false
+bench = false
+
+[[bin]]
+name = "player"
+test = false
+bench = false
+required-features = ["test-pair"]
+
+[[bin]]
+name = "unpair-half"
+test = false
+bench = false
+
+[[bin]]
+name = "unpair-dongle"
+test = false
+bench = false
+
+[features]
+# Spare boards: another network and other names, so that they never meet the
+# keyboard in daily use, and a dongle that only plays notes.
+test-pair = []
+
+[lib]
+test = false
+bench = false
+
+[dependencies]
+airlink = { path = "../airlink" }
+keys = { path = "../keys" }
+midi = { path = "../midi" }
+seclink = { path = "../seclink" }
+# No default features: no defmt, no Vial (its build script needs the C library
+# xz), and above all no `*_ble` feature: that is what links Nordic's binary.
+rmk = { path = "../../rmk", default-features = false, features = ["split", "nrf52840", "async_matrix", "adafruit_bl"] }
+
+embassy-executor = { version = "0.10", features = ["platform-cortex-m", "executor-interrupt", "executor-thread"] }
+embassy-futures = "0.1"
+embassy-nrf = { version = "0.11", features = ["nrf52840", "time-driver-rtc1", "unstable-pac", "time"] }
+embassy-sync = "0.9"
+embassy-time = { version = "0.5", features = ["tick-hz-32_768"] }
+embassy-usb = { version = "0.7", default-features = false }
+static_cell = "2"
+embedded-storage = "0.3"
+rand_core = { version = "0.10", default-features = false }
+cortex-m = { version = "0.7.7", features = ["critical-section-single-core"] }
+# set-vtor: the bootloader starts us at 0x26000/0x27000, not at 0.
+cortex-m-rt = { version = "0.7.5", features = ["set-vtor"] }
+
+[profile.dev]
+panic = "abort"
+opt-level = 1
+
+[profile.release]
+codegen-units = 1
+opt-level = "s"
+lto = "fat"
+panic = "abort"
+
+# Same Embassy revision as rmk/Cargo.toml: patches only apply in the root workspace.
+[patch.crates-io]
+embassy-embedded-hal         = { git = "https://github.com/embassy-rs/embassy", rev = "88d43b66b800d6d5e7483214b35f866c0870f41a" }
+embassy-futures              = { git = "https://github.com/embassy-rs/embassy", rev = "88d43b66b800d6d5e7483214b35f866c0870f41a" }
+embassy-hal-internal         = { git = "https://github.com/embassy-rs/embassy", rev = "88d43b66b800d6d5e7483214b35f866c0870f41a" }
+embassy-nrf                  = { git = "https://github.com/embassy-rs/embassy", rev = "88d43b66b800d6d5e7483214b35f866c0870f41a" }
+embassy-sync                 = { git = "https://github.com/embassy-rs/embassy", rev = "88d43b66b800d6d5e7483214b35f866c0870f41a" }
+embassy-time                 = { git = "https://github.com/embassy-rs/embassy", rev = "88d43b66b800d6d5e7483214b35f866c0870f41a" }
+embassy-time-driver          = { git = "https://github.com/embassy-rs/embassy", rev = "88d43b66b800d6d5e7483214b35f866c0870f41a" }
+embassy-time-queue-utils     = { git = "https://github.com/embassy-rs/embassy", rev = "88d43b66b800d6d5e7483214b35f866c0870f41a" }
+embassy-usb                  = { git = "https://github.com/embassy-rs/embassy", rev = "88d43b66b800d6d5e7483214b35f866c0870f41a" }
+embassy-usb-driver           = { git = "https://github.com/embassy-rs/embassy", rev = "88d43b66b800d6d5e7483214b35f866c0870f41a" }
+embassy-executor-timer-queue = { git = "https://github.com/embassy-rs/embassy", rev = "88d43b66b800d6d5e7483214b35f866c0870f41a" }
+# No C or assembly while building on the computer (upstream uses psm).
+pest_stack_guard = { path = "../../pest_stack_guard" }

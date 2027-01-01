@@ -1,0 +1,22 @@
+# Only RMK's build-time limits; the keymap is Rust code in keys/src.
+
+[rmk]
+# While a key is down or bouncing; otherwise the halves sleep.
+matrix_scan_interval_us = 1000
+max_combos = 4
+max_combo_keys = 2
+max_macros = 19
+num_split_peripherals = 2
+
+# Default 3, plus one watcher per half (keys/src/halves.rs), sleep.
+[event.keyboard]
+channel_size = 16
+pubs = 4
+subs = 6
+
+# MIDI and chord keys (keys/src/midi_port.rs), radio strength
+# (keys/src/strength.rs), pointer grid (keys/src/grid.rs).
+[event.action]
+channel_size = 16
+pubs = 1
+subs = 3

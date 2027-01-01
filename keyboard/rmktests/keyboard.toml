@@ -1,0 +1,5 @@
+# RMK's defaults, not our keyboard.
+
+# With this file there are 0 places for sticky profiles, without one 4.
+[rmk]
+max_sticky_profiles = 4

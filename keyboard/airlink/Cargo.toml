@@ -1,0 +1,28 @@
+[package]
+name = "airlink"
+version = "0.2.0"
+edition = "2024"
+description = "The radio loops of a half and of the dongle, for any radio: the boards' one or the simulated one of the tests"
+publish = false
+
+[dependencies]
+radiolink = { path = "../radiolink" }
+seclink = { path = "../seclink" }
+embassy-futures = "0.1"
+embassy-time = "0.5"
+embassy-sync = { version = "0.9", optional = true }
+rand_core = { version = "0.10", optional = true }
+
+[features]
+# Needs the mock clock: only for tests.
+sim = ["dep:embassy-sync", "dep:rand_core", "embassy-time/mock-driver", "embassy-time/generic-queue-128"]
+
+[dev-dependencies]
+critical-section = { version = "1.2", features = ["std"] }
+embassy-time = { version = "0.5", features = ["mock-driver", "generic-queue-128"] }
+embassy-sync = "0.9"
+rand_core = "0.10"
+
+# The tests do real key exchanges in simulated time: optimize them.
+[profile.dev]
+opt-level = 2

@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!-- Starts corne-here by itself: the dongle then knows that it is in this Mac.
+     Replace YOU with your user name (twice). In testpair:
+       cargo build
+       mkdir -p ~/.cargo/bin
+       cp target/debug/corne-here ~/.cargo/bin/
+       cp corne-here.plist ~/Library/LaunchAgents/
+       launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/corne-here.plist
+     Remove:
+       launchctl bootout gui/$(id -u)/corne-here -->
+<plist version="1.0"><dict>
+<key>Label</key><string>corne-here</string>
+<key>ProgramArguments</key><array><string>/Users/YOU/.cargo/bin/corne-here</string></array>
+<key>RunAtLoad</key><true/>
+<key>KeepAlive</key><true/>
+<key>StandardErrorPath</key><string>/Users/YOU/Library/Logs/corne-here.log</string>
+</dict></plist>

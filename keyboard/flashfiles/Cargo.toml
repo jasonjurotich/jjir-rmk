@@ -1,0 +1,8 @@
+[package]
+name = "flashfiles"
+version = "0.2.0"
+edition = "2024"
+description = "Builds the firmware and makes the .uf2 files for the boards' USB drive"
+publish = false
+
+[dependencies]

@@ -1,0 +1,374 @@
+use byteorder::{BigEndian, ByteOrder, LittleEndian};
+use rmk_types::action::KeyAction;
+use rmk_types::constants::{MAX_COMBO_KEYS, MAX_COMBOS, MAX_MORSES};
+use rmk_types::morse::{DOUBLE_TAP, HOLD, HOLD_AFTER_TAP, Morse, MorseMode, TAP};
+use rmk_types::protocol::vial::{
+    SettingKey, VIAL_COMBO_KEYS, VIAL_EP_SIZE, VIAL_PROTOCOL_VERSION, VialCommand, VialDynamic,
+};
+
+use crate::config::VialConfig;
+use crate::config::behavior::Combo;
+use crate::config::via_keycode::{from_via_keycode, to_via_keycode};
+use crate::hid::ViaReport;
+use crate::host::context::KeyboardContext;
+
+/// Note: vial uses little endian, while via uses big endian
+pub(crate) async fn process_vial<'a>(
+    report: &mut ViaReport,
+    vial_config: &VialConfig<'a>,
+    #[cfg(feature = "host_lock")] locker: &crate::host::lock::HostLock<'_>,
+    ctx: &KeyboardContext<'_>,
+) {
+    // report.output_data[0] == 0xFE -> vial commands
+    let vial_command = report.output_data[1].into();
+    debug!("Received vial command: {:?}", vial_command);
+    match vial_command {
+        VialCommand::GetKeyboardId => {
+            // Returns vial protocol version + vial keyboard id
+            LittleEndian::write_u32(&mut report.input_data[0..4], VIAL_PROTOCOL_VERSION);
+            report.input_data[4..12].clone_from_slice(vial_config.vial_keyboard_id);
+            debug!("Vial return: {:?}", report.input_data);
+        }
+        VialCommand::GetSize => {
+            LittleEndian::write_u32(&mut report.input_data[0..4], vial_config.vial_keyboard_def.len() as u32);
+        }
+        VialCommand::GetKeyboardDef => {
+            let page = LittleEndian::read_u16(&report.output_data[2..4]) as usize;
+            let Some(chunk) = vial_config.vial_keyboard_def.chunks(VIAL_EP_SIZE).nth(page) else {
+                return;
+            };
+            report.input_data[..chunk.len()].copy_from_slice(chunk);
+            let start = page * VIAL_EP_SIZE;
+            let end = start + chunk.len();
+            debug!(
+                "Vial return: page:{} start:{} end: {}, data: {:?}",
+                page, start, end, report.input_data
+            );
+        }
+        VialCommand::GetUnlockStatus => {
+            // Reset all data to 0xFF(it's required!)
+            report.input_data.fill(0xFF);
+            #[cfg(feature = "host_lock")]
+            {
+                // Unlocked
+                report.input_data[0] = locker.is_unlocked() as u8;
+                // Unlock in progress
+                report.input_data[1] = locker.is_unlocking() as u8;
+                // Unlock keys
+                for (idx, (row, col)) in vial_config.unlock_keys.iter().enumerate() {
+                    report.input_data[2 + idx * 2] = *row;
+                    report.input_data[3 + idx * 2] = *col;
+                }
+            }
+            #[cfg(not(feature = "host_lock"))]
+            {
+                // Unlocked
+                report.input_data[0] = 1;
+                // Unlock in progress
+                report.input_data[1] = 0;
+                warn!("Vial lock feature is not enabled");
+            }
+        }
+        VialCommand::UnlockStart => {
+            #[cfg(feature = "host_lock")]
+            locker.unlocking();
+            #[cfg(not(feature = "host_lock"))]
+            error!("Vial lock feature is not enabled");
+        }
+        VialCommand::UnlockPoll => {
+            #[cfg(feature = "host_lock")]
+            {
+                locker.unlocking();
+                report.input_data[0] = locker.is_unlocked() as u8;
+                report.input_data[1] = locker.is_unlocking() as u8;
+                report.input_data[2] = locker.check_unlock();
+            }
+            #[cfg(not(feature = "host_lock"))]
+            error!("Vial lock feature is not enabled");
+        }
+        VialCommand::Lock => {
+            #[cfg(feature = "host_lock")]
+            locker.lock();
+            #[cfg(not(feature = "host_lock"))]
+            error!("Vial lock feature is not enabled");
+        }
+        VialCommand::BehaviorSettingQuery => {
+            report.input_data.fill(0xFF);
+            let value = u16::from_le_bytes([report.output_data[2], report.output_data[3]]);
+            if value <= 8 {
+                LittleEndian::write_u16(&mut report.input_data[0..2], 0x02);
+                LittleEndian::write_u16(&mut report.input_data[2..4], 0x06);
+                LittleEndian::write_u16(&mut report.input_data[4..6], 0x07);
+                LittleEndian::write_u16(&mut report.input_data[6..8], 0x12);
+                LittleEndian::write_u16(&mut report.input_data[8..10], 0x13);
+                LittleEndian::write_u16(&mut report.input_data[10..12], 0x16);
+                LittleEndian::write_u16(&mut report.input_data[12..14], 0x17);
+                LittleEndian::write_u16(&mut report.input_data[14..16], 0x19);
+                LittleEndian::write_u16(&mut report.input_data[16..18], 0x1A);
+                LittleEndian::write_u16(&mut report.input_data[18..20], 0x1B);
+            }
+        }
+        VialCommand::GetBehaviorSetting => {
+            report.input_data.fill(0xFF);
+            let key = LittleEndian::read_u16(&report.output_data[2..4]);
+            report.input_data[0] = 0;
+            let mut write_ms = |ms| LittleEndian::write_u16(&mut report.input_data[1..3], ms);
+            match key.into() {
+                SettingKey::None => report.input_data[0] = 0xFF,
+                SettingKey::ComboTimeout => write_ms(ctx.combo_timeout().as_millis() as u16),
+                SettingKey::MorseTimeout => write_ms(ctx.morse_default_profile().hold_timeout_ms().unwrap_or(250)),
+                SettingKey::OneShotTimeout => write_ms(ctx.one_shot_timeout()),
+                SettingKey::TapInterval => write_ms(ctx.tap_interval()),
+                SettingKey::TapCapslockInterval => write_ms(ctx.tap_capslock_interval()),
+                SettingKey::PermissiveHold => {
+                    report.input_data[1] =
+                        u8::from(ctx.morse_default_profile().mode() == Some(MorseMode::PermissiveHold));
+                }
+                SettingKey::HoldOnOtherKeyPress => {
+                    report.input_data[1] =
+                        u8::from(ctx.morse_default_profile().mode() == Some(MorseMode::HoldOnOtherPress));
+                }
+                SettingKey::QuickTapTerm => write_ms(ctx.morse_default_profile().quick_tap_timeout_ms().unwrap_or(0)),
+                SettingKey::UnilateralTap => {
+                    report.input_data[1] = u8::from(ctx.morse_default_profile().unilateral_tap().unwrap_or(false));
+                }
+                SettingKey::PriorIdleTime => write_ms(ctx.morse_prior_idle_time().as_millis() as u16),
+            }
+        }
+        VialCommand::SetBehaviorSetting => {
+            let key = LittleEndian::read_u16(&report.output_data[2..4]);
+            let ms = LittleEndian::read_u16(&report.output_data[4..6]);
+            let _ = match key.into() {
+                SettingKey::None => return,
+                SettingKey::ComboTimeout => ctx.set_combo_timeout(ms).await,
+                SettingKey::MorseTimeout => {
+                    let profile = ctx.morse_default_profile().with_hold_timeout_ms(Some(ms));
+                    ctx.set_morse_default_profile(profile).await
+                }
+                SettingKey::OneShotTimeout => ctx.set_one_shot_timeout(ms).await,
+                SettingKey::TapInterval => ctx.set_tap_interval(ms).await,
+                SettingKey::TapCapslockInterval => ctx.set_tap_capslock_interval(ms).await,
+                setting @ (SettingKey::PermissiveHold | SettingKey::HoldOnOtherKeyPress) => {
+                    let enabled = report.output_data[4] == 1;
+                    let requested = if setting == SettingKey::PermissiveHold {
+                        MorseMode::PermissiveHold
+                    } else {
+                        MorseMode::HoldOnOtherPress
+                    };
+                    let profile = ctx.morse_default_profile();
+                    let current = profile.mode();
+                    let next = match (enabled, current) {
+                        // Hold On Other Key Press takes precedence over Permissive Hold.
+                        (true, Some(MorseMode::HoldOnOtherPress)) => current,
+                        (true, _) => Some(requested),
+                        (false, Some(mode)) if mode == requested => Some(MorseMode::Normal),
+                        (false, _) => current,
+                    };
+                    ctx.set_morse_default_profile(profile.with_mode(next)).await
+                }
+                SettingKey::QuickTapTerm => {
+                    let profile = ctx.morse_default_profile().with_quick_tap_timeout_ms(Some(ms));
+                    ctx.set_morse_default_profile(profile).await
+                }
+                SettingKey::UnilateralTap => {
+                    let new_profile = ctx
+                        .morse_default_profile()
+                        .with_unilateral_tap(Some(report.output_data[4] == 1));
+                    ctx.set_morse_default_profile(new_profile).await
+                }
+                SettingKey::PriorIdleTime => ctx.set_morse_prior_idle_time(ms).await,
+            };
+        }
+        VialCommand::DynamicEntryOp => {
+            let vial_dynamic = report.output_data[2].into();
+            match vial_dynamic {
+                VialDynamic::DynamicVialGetNumberOfEntries => {
+                    debug!("DynamicEntryOp - DynamicVialGetNumberOfEntries");
+                    report.input_data[0] = core::cmp::min(MAX_MORSES, 255) as u8; // Tap dance entries
+                    report.input_data[1] = core::cmp::min(MAX_COMBOS, 255) as u8; // Combo entries
+                    // TODO: Support dynamic key override
+                    report.input_data[2] = 0; // Key override entries
+                    report.input_data[31] = 1 // Enable caps word
+                }
+                VialDynamic::DynamicVialMorseGet => {
+                    debug!("DynamicEntryOp - DynamicVialMorseGet");
+                    report.input_data[0] = 0; // Index 0 is the return code, 0 means success
+
+                    let morse_idx = report.output_data[3];
+                    if let Some(morse) = ctx.get_morse(morse_idx) {
+                        // Pack morse data into report
+                        let patterns = [TAP, HOLD, DOUBLE_TAP, HOLD_AFTER_TAP];
+                        let (slots, _) = report.input_data[1..9].as_chunks_mut::<2>();
+                        for (pattern, slot) in patterns.into_iter().zip(slots) {
+                            let action = morse.get(pattern).map_or(KeyAction::No, KeyAction::Single);
+                            *slot = to_via_keycode(action).to_le_bytes();
+                        }
+                        let timeout_ms = morse.profile.hold_timeout_ms().unwrap_or(250);
+                        LittleEndian::write_u16(&mut report.input_data[9..11], timeout_ms);
+                    } else {
+                        report.input_data[1..11].fill(0);
+                    }
+                }
+                VialDynamic::DynamicVialMorseSet => {
+                    debug!("DynamicEntryOp - DynamicVialMorseSet");
+                    report.input_data[0] = 0; // Index 0 is the return code, 0 means success
+
+                    let morse_idx = report.output_data[3];
+
+                    if (morse_idx as usize) < ctx.morses_len() {
+                        // Extract morse (also known as "tap dance" in vial)
+                        let tap = from_via_keycode(LittleEndian::read_u16(&report.output_data[4..6]));
+                        let hold = from_via_keycode(LittleEndian::read_u16(&report.output_data[6..8]));
+                        let double_tap = from_via_keycode(LittleEndian::read_u16(&report.output_data[8..10]));
+                        let hold_after_tap = from_via_keycode(LittleEndian::read_u16(&report.output_data[10..12]));
+                        let timeout_ms = LittleEndian::read_u16(&report.output_data[12..14]);
+
+                        // Morse slots hold a single `Action`, which can't express a sticky key.
+                        if [tap, hold, double_tap, hold_after_tap]
+                            .iter()
+                            .any(|a| matches!(a, KeyAction::Sticky(..)))
+                        {
+                            warn!("Sticky keys can't be used in a tap dance");
+                            report.input_data[0] = 0xFF;
+                            return;
+                        }
+
+                        let _ = ctx
+                            .update_morse(morse_idx, |morse: &mut Morse| {
+                                let _ = morse.put(TAP, tap.to_action());
+                                let _ = morse.put(DOUBLE_TAP, double_tap.to_action());
+                                let _ = morse.put(HOLD, hold.to_action());
+                                let _ = morse.put(HOLD_AFTER_TAP, hold_after_tap.to_action());
+                                morse.profile.set_hold_timeout_ms(timeout_ms);
+                                morse.profile.set_gap_timeout_ms(timeout_ms);
+                            })
+                            .await;
+                    }
+                }
+                VialDynamic::DynamicVialComboGet => {
+                    debug!("DynamicEntryOp - DynamicVialComboGet");
+                    report.input_data[0] = 0; // Index 0 is the return code, 0 means success
+
+                    let combo_idx = report.output_data[3] as usize;
+                    ctx.with_combos(|combos| {
+                        if let Some(Some(Combo(combo))) = combos.get(combo_idx) {
+                            // Combo components
+                            for i in 0..VIAL_COMBO_KEYS {
+                                let kc = combo.actions.get(i).copied().unwrap_or(KeyAction::No);
+                                LittleEndian::write_u16(
+                                    &mut report.input_data[1 + i * 2..3 + i * 2],
+                                    to_via_keycode(kc),
+                                );
+                            }
+                            // Combo output
+                            LittleEndian::write_u16(
+                                &mut report.input_data[1 + VIAL_COMBO_KEYS * 2..3 + VIAL_COMBO_KEYS * 2],
+                                to_via_keycode(combo.output),
+                            );
+                        } else {
+                            report.input_data[1..3 + VIAL_COMBO_KEYS * 2].fill(0);
+                        }
+                    });
+                }
+                VialDynamic::DynamicVialComboSet => {
+                    debug!("DynamicEntryOp - DynamicVialComboSet");
+
+                    use rmk_types::combo::Combo as ComboConfig;
+
+                    let combo_idx = report.output_data[3];
+
+                    let mut actions = heapless::Vec::<KeyAction, MAX_COMBO_KEYS>::new();
+                    for i in 0..VIAL_COMBO_KEYS {
+                        let action =
+                            from_via_keycode(LittleEndian::read_u16(&report.output_data[4 + i * 2..6 + i * 2]));
+                        if !action.is_empty() && actions.push(action).is_err() {
+                            report.input_data[0] = 0xFF;
+                            return;
+                        }
+                    }
+                    let output = from_via_keycode(LittleEndian::read_u16(
+                        &report.output_data[4 + VIAL_COMBO_KEYS * 2..6 + VIAL_COMBO_KEYS * 2],
+                    ));
+                    let config = ComboConfig {
+                        actions,
+                        output,
+                        layer: None,
+                    };
+                    let _ = ctx.set_combo(combo_idx, config).await;
+                    report.input_data[0] = 0; // Index 0 is the return code, 0 means success
+                }
+                VialDynamic::DynamicVialKeyOverrideGet => {
+                    warn!("DynamicEntryOp - DynamicVialKeyOverrideGet -- to be implemented");
+                    report.input_data.fill(0x00);
+                }
+                VialDynamic::DynamicVialKeyOverrideSet => {
+                    warn!("DynamicEntryOp - DynamicVialKeyOverrideSet -- to be implemented");
+                    report.input_data.fill(0x00);
+                }
+                VialDynamic::Unhandled => {
+                    warn!("DynamicEntryOp - Unhandled -- subcommand not recognized");
+                    report.input_data.fill(0x00);
+                }
+            }
+        }
+        VialCommand::GetEncoder => {
+            let layer = report.output_data[2];
+            let index = report.output_data[3];
+            debug!("Received Vial - GetEncoder, encoder idx: {} at layer: {}", index, layer);
+
+            // Get encoder value
+            if let Some(encoder_action) = ctx.get_encoder(layer, index) {
+                let clockwise = to_via_keycode(encoder_action.clockwise);
+                let counter_clockwise = to_via_keycode(encoder_action.counter_clockwise);
+                BigEndian::write_u16(&mut report.input_data[0..2], counter_clockwise);
+                BigEndian::write_u16(&mut report.input_data[2..4], clockwise);
+                return;
+            }
+
+            // Clear returned value, aka `KeyAction::No`
+            report.input_data.fill(0x0);
+        }
+        VialCommand::SetEncoder => {
+            let layer = report.output_data[2];
+            let index = report.output_data[3];
+            let clockwise = report.output_data[4];
+            debug!(
+                "Received Vial - SetEncoder, encoder idx: {} clockwise: {} at layer: {}",
+                index, clockwise, layer
+            );
+            let keycode = BigEndian::read_u16(&report.output_data[5..7]);
+            let action = from_via_keycode(keycode);
+            info!("Setting encoder action (clockwise: {}): {:?}", clockwise, action);
+            let _ = ctx.set_encoder_direction(layer, index, clockwise == 1, action).await;
+        }
+        _ => (),
+    }
+}
+
+#[cfg(test)]
+#[cfg(feature = "storage")]
+mod tests {
+    use rmk_types::action::Action;
+    use rmk_types::combo::Combo as ComboConfig;
+    use rmk_types::keycode::{HidKeyCode, KeyCode};
+
+    use super::*;
+    use crate::MAX_COMBO_KEYS;
+    use crate::storage::schema::StorageKey;
+    #[test]
+    fn test_combo_serialization_deserialization() {
+        let mut actions = heapless::Vec::<KeyAction, MAX_COMBO_KEYS>::new();
+        actions
+            .push(KeyAction::Single(Action::Key(KeyCode::Hid(HidKeyCode::Kc1))))
+            .unwrap();
+        let combo_config = ComboConfig {
+            actions,
+            output: KeyAction::Single(Action::Key(KeyCode::Hid(HidKeyCode::Space))),
+            layer: None,
+        };
+        let mut buffer = [0u8; 64];
+        let encoded = postcard::to_slice(&combo_config, &mut buffer).unwrap();
+        let deserialized_config = StorageKey::combo(0).decode(encoded).unwrap();
+        assert_eq!(deserialized_config, combo_config);
+    }
+}

@@ -1,0 +1,39 @@
+[package]
+name = "keys"
+version = "0.2.0"
+edition = "2024"
+description = "Layers, tap/hold, combos, macros and mouse keys of the 5-column Corne, for RMK"
+publish = false
+
+[dependencies]
+midi = { path = "../midi" }
+seclink = { path = "../seclink" }
+airlink = { path = "../airlink" }
+critical-section = "1.2"
+embassy-sync = "0.9"
+rmk = { path = "../../rmk", default-features = false, features = ["split"] }
+embassy-futures = "0.1"
+embassy-time = "0.5"
+
+[dev-dependencies]
+airlink = { path = "../airlink", features = ["sim"] }
+rmk = { path = "../../rmk", default-features = false, features = ["split", "std"] }
+critical-section = { version = "1.2", features = ["std"] }
+postcard = { version = "1", default-features = false }
+serde = { version = "1", default-features = false, features = ["derive"] }
+
+[profile.dev]
+# The tests do real key exchanges.
+opt-level = 2
+
+[patch.crates-io]
+embassy-futures              = { git = "https://github.com/embassy-rs/embassy", rev = "88d43b66b800d6d5e7483214b35f866c0870f41a" }
+embassy-sync                 = { git = "https://github.com/embassy-rs/embassy", rev = "88d43b66b800d6d5e7483214b35f866c0870f41a" }
+embassy-time                 = { git = "https://github.com/embassy-rs/embassy", rev = "88d43b66b800d6d5e7483214b35f866c0870f41a" }
+embassy-time-driver          = { git = "https://github.com/embassy-rs/embassy", rev = "88d43b66b800d6d5e7483214b35f866c0870f41a" }
+embassy-time-queue-utils     = { git = "https://github.com/embassy-rs/embassy", rev = "88d43b66b800d6d5e7483214b35f866c0870f41a" }
+embassy-usb                  = { git = "https://github.com/embassy-rs/embassy", rev = "88d43b66b800d6d5e7483214b35f866c0870f41a" }
+embassy-usb-driver           = { git = "https://github.com/embassy-rs/embassy", rev = "88d43b66b800d6d5e7483214b35f866c0870f41a" }
+embassy-executor-timer-queue = { git = "https://github.com/embassy-rs/embassy", rev = "88d43b66b800d6d5e7483214b35f866c0870f41a" }
+# No C or assembly while building on the computer (upstream uses psm).
+pest_stack_guard = { path = "../../pest_stack_guard" }

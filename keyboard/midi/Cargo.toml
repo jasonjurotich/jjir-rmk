@@ -1,0 +1,8 @@
+[package]
+name = "midi"
+version = "0.2.0"
+edition = "2024"
+description = "MIDI keys, chord engine and battery SysEx of the Corne, without hardware"
+publish = false
+
+[dependencies]

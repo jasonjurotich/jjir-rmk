@@ -1,0 +1,26 @@
+[package]
+name = "seclink"
+version = "0.2.0"
+edition = "2024"
+description = "Post-quantum encryption between the keyboard halves and the dongle: hybrid ML-KEM-768 + X25519 + pair secret, HKDF-SHA-384, ChaCha20-Poly1305"
+publish = false
+
+[dependencies]
+ml-kem = { version = "0.3.8", default-features = false, features = ["zeroize"] }
+x25519-dalek = { version = "3", default-features = false, features = ["static_secrets", "zeroize"] }
+chacha20poly1305 = { version = "0.11", default-features = false }
+hkdf = { version = "0.13", default-features = false }
+sha2 = { version = "0.11", default-features = false }
+zeroize = { version = "1", default-features = false }
+rand_core = { version = "0.10", default-features = false }
+critical-section = "1.2"
+embassy-futures = "0.1"
+embassy-sync = "0.9"
+embassy-time = "0.5"
+embedded-io-async = "0.7"
+embedded-storage = "0.3"
+heapless = "0.9"
+
+[profile.release]
+debug-assertions = true
+overflow-checks = true

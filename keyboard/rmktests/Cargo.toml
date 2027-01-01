@@ -1,0 +1,43 @@
+[package]
+name = "rmktests"
+version = "0.2.0"
+edition = "2024"
+description = "Runs RMK's own behaviour tests on our fork"
+publish = false
+
+[features]
+default = ["split", "storage", "async_matrix"]
+split = ["rmk/split"]
+storage = ["rmk/storage"]
+async_matrix = ["rmk/async_matrix"]
+
+[dev-dependencies]
+rmk = { path = "../../rmk", default-features = false, features = ["std", "log"] }
+critical-section = { version = "1.2", features = ["std"] }
+rmk-macro = { path = "../../rmk-macro", features = ["_simulator"] }
+rmk-types = { path = "../../rmk-types" }
+embassy-embedded-hal = "0.6"
+embassy-futures = "0.1"
+embassy-sync = "0.9"
+embassy-time = "0.5"
+embedded-storage = "0.3"
+embedded-storage-async = "0.4"
+usbd-hid = "0.10"
+heapless = "0.9"
+
+# The tests of these options are not run here.
+[lints.rust]
+unexpected_cfgs = { level = "warn", check-cfg = ['cfg(feature, values("_ble", "_no_usb", "dongle", "ext_adv", "host", "passkey_entry", "rynk", "steno", "vial"))'] }
+
+[patch.crates-io]
+embassy-embedded-hal         = { git = "https://github.com/embassy-rs/embassy", rev = "88d43b66b800d6d5e7483214b35f866c0870f41a" }
+embassy-futures              = { git = "https://github.com/embassy-rs/embassy", rev = "88d43b66b800d6d5e7483214b35f866c0870f41a" }
+embassy-sync                 = { git = "https://github.com/embassy-rs/embassy", rev = "88d43b66b800d6d5e7483214b35f866c0870f41a" }
+embassy-time                 = { git = "https://github.com/embassy-rs/embassy", rev = "88d43b66b800d6d5e7483214b35f866c0870f41a" }
+embassy-time-driver          = { git = "https://github.com/embassy-rs/embassy", rev = "88d43b66b800d6d5e7483214b35f866c0870f41a" }
+embassy-time-queue-utils     = { git = "https://github.com/embassy-rs/embassy", rev = "88d43b66b800d6d5e7483214b35f866c0870f41a" }
+embassy-usb                  = { git = "https://github.com/embassy-rs/embassy", rev = "88d43b66b800d6d5e7483214b35f866c0870f41a" }
+embassy-usb-driver           = { git = "https://github.com/embassy-rs/embassy", rev = "88d43b66b800d6d5e7483214b35f866c0870f41a" }
+embassy-executor-timer-queue = { git = "https://github.com/embassy-rs/embassy", rev = "88d43b66b800d6d5e7483214b35f866c0870f41a" }
+# No C or assembly while building on the computer (upstream uses psm).
+pest_stack_guard = { path = "../../pest_stack_guard" }

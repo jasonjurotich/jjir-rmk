@@ -1,0 +1,3 @@
+# RMK reads its limits (event subscribers, combos, ...) from this file at build time.
+[env]
+KEYBOARD_TOML_PATH = { value = "keyboard.toml", relative = true }

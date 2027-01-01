@@ -1,0 +1,12 @@
+[package]
+name = "testpair"
+version = "0.2.0"
+edition = "2024"
+description = "Flashes and checks the two spare boards from the Mac, without touching them"
+publish = false
+default-run = "testpair"
+
+[dependencies]
+midir = "0.11.2"
+rustix = { version = "1.1.7", features = ["termios"] }
+objc2-core-foundation = "0.3"
